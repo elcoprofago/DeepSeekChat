@@ -23,6 +23,7 @@ import agent_tools as at
 import chatview
 import claudeapi
 import dialogs
+import diseno
 import dsapi
 import explorer
 import gpumon
@@ -46,7 +47,7 @@ CLAUDE_COST_EVERY = 60      # s entre consultas del gasto de Claude (la API pide
 GEOMETRIA_INICIAL = "1240x780"
 SIN_EFFORT = "(por defecto)"
 APPROVALS = {"ask": "Preguntar todo", "edits": "Editar sin preguntar", "all": "Todo sin preguntar"}
-MUTATING = {"write_file", "edit_file", "delete_path", "run_command"}
+MUTATING = {"write_file", "edit_file", "delete_path", "run_command", "design_apply"}
 CONTINUE_TEXT = "Seguí con lo que estabas haciendo, desde donde quedaste."
 BUSY_SESSION_NOTE = "Hay un agente trabajando. Esperá a que termine o presioná «Detener» antes de cambiar de sesión."
 BUSY_MODEL_NOTE = "Hay un agente trabajando. Esperá a que termine o presioná «Detener» antes de cambiar de modelo."
@@ -127,6 +128,8 @@ class App:
         self.attachments = []
         self.warnings = []
         self.busy = False
+        self.diseno = diseno.Disenador(os.path.join(self.cfg.dir, "diseno"), kill=at.ToolBox._kill,
+                                       on_event=lambda e: self.post(lambda: self._on_design_event(e)))
         self.cancel_ev = threading.Event()
         self.agent = None
         self.max_steps = ag.DEFAULT_MAX_STEPS      # pasos por turno; atributo para poder probarlo con un tope chico
@@ -254,6 +257,7 @@ class App:
         self.btn_remote = ttk.Button(top, text="📱 Remoto", command=self.open_remote)
         self.btn_remote.pack(side="right", padx=6)
         ttk.Button(top, text="📊 Monitor GPU", command=self.open_gpu_monitor).pack(side="right")
+        ttk.Button(top, text="🎨 Diseñador", command=self.open_designer).pack(side="right", padx=6)
         ttk.Button(top, text="Exportar", command=self.export_current).pack(side="right", padx=6)
         self.btn_undo = ttk.Button(top, text="Deshacer cambio", command=self.undo)
         self.btn_undo.pack(side="right")
@@ -813,6 +817,7 @@ class App:
         except at.ToolError as e:
             self.chat.note(str(e), error=True)
             return
+        self.toolbox.diseno = self.diseno
         if self.cfg.portable:
             self.toolbox.extra_path = [os.path.join(self.cfg.root, "runtime")]
 
@@ -1380,6 +1385,72 @@ class App:
     def open_remote(self):
         dialogs.RemoteDialog(self)
 
+    # ------------------------------------------------------------ diseñador de ventanas
+
+    def open_designer(self):
+        """El botón: elige un programa de la carpeta y lo abre en modo diseño. Después todo se le pide al chat."""
+        if self.diseno.abierto:
+            threading.Thread(target=self._design_order, args=("mostrar",), daemon=True).start()
+            return
+        if self.toolbox is None:
+            self.warn("Primero abrí la carpeta del programa con «📁 Abrir carpeta…».")
+            return
+        if self.busy:
+            self.warn("Esperá a que termine el agente, o pedile en el chat que abra la ventana en el diseñador.")
+            return
+        p = filedialog.askopenfilename(parent=self.root, title="¿Qué programa querés diseñar?", initialdir=self.toolbox.root,
+                                       filetypes=[("Programas de Python con ventana", "*.py *.pyw")])
+        if p:
+            self.launch_designer(p)
+
+    def launch_designer(self, p):
+        tb = self.toolbox
+        try:
+            p = tb.resolve(p)
+        except at.ToolError:
+            self.warn("Ese programa está fuera de la carpeta abierta: abrí primero su carpeta.")
+            return
+        self.log(f"Diseñador: abriendo {tb.rel(p)}…")
+
+        def work():
+            try:
+                tb.open_design(p)
+            except (diseno.DisenoError, OSError) as e:
+                self.post(lambda e=e: self.warn(f"No se pudo abrir {tb.rel(p)} en el diseñador.\n\n{e}"))
+                return
+            self.post(lambda: self.chat.note(
+                f"🎨 {tb.rel(p)} está abierto en el diseñador. Pedime los cambios acá o en el panel del diseñador: «poné más ancho "
+                "el botón Guardar», «alineá estos», «agregá un campo para el teléfono». Para decir «este», hacele clic en la "
+                "ventana (Ctrl+clic suma otros). Cuando te guste, decime «pasalo al código»."))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _design_order(self, orden, **datos):
+        try:
+            self.diseno.pedir(orden, **datos)
+        except diseno.DisenoError as e:
+            self.post(lambda e=e: self.log(f"Diseñador: {e}"))
+
+    def _on_design_event(self, e):
+        """Lo que la persona hace en el panel del diseñador y le toca a CodeAgent."""
+        if e.get("evento") == "cerrado":
+            self.log("Diseñador: se cerró la ventana. Los cambios sin pasar al código quedaron guardados.")
+            return
+        texto = e.get("texto", "") if e.get("evento") == "pedido" else "Pasá al código los cambios del diseñador."
+        motivo = ""
+        if self.busy:
+            motivo = "CodeAgent está trabajando: esperá a que termine y volvé a enviarlo."
+        elif self.toolbox is None or not at._inside(os.path.realpath(self.diseno.ruta or ""), self.toolbox.root):
+            motivo = "En CodeAgent hay abierta otra sesión: volvé a la de la carpeta de este programa."
+        else:
+            if e.get("elegidos"):
+                texto += "\n\n[Elegido en el diseñador: " + ", ".join(e["elegidos"]) + "]"
+            self.send(texto, keep_draft=True)
+            if not self.busy:
+                motivo = "CodeAgent no pudo enviar el pedido: mirá su ventana."
+        if motivo:
+            threading.Thread(target=self._design_order, args=("avisar",), daemon=True,
+                             kwargs={"texto": motivo, "pedido": e.get("texto")}).start()
+
     def open_gpu_monitor(self):
         cmd = gpumon.find_command(dsapi.APP_DIR, self.cfg.dir)
         if cmd:
@@ -1923,6 +1994,7 @@ class App:
             self.cfg.save()
         except (tk.TclError, OSError):
             pass
+        self.diseno.cerrar()
         self.stop_remote()
         if self._server is not None:
             self._server.stop()

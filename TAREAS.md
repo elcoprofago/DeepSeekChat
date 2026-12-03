@@ -7,6 +7,18 @@
   responde a unos 10 tokens por segundo (más lento que Qwen, pero razona más directo). Si sale un error, sacale
   una captura.
 
+- [ ] **6.** Probar el diseñador de ventanas en CodeAgent 1.0.0.25 (cerrá y volvé a abrir CodeAgent; en el pendrive,
+  primero `Actualizar.bat`):
+  1. «📁 Abrir carpeta…» y elegí la de un programa tuyo en Python con ventana (conviene empezar por uno chico).
+  2. Botón «🎨 Diseñador» → elegí el `.py` que abre la ventana. También sirve pedirlo en el chat: «abrí la ventana
+     de mi programa en el diseñador».
+  3. Pedí cambios en el chat, por ejemplo «poné más ancho el botón Guardar» o «agregá un botón Imprimir al lado».
+     Tienen que verse en la ventana al momento.
+  4. Hacé clic en un control y pedí algo con «este» en el campo «Pedile a CodeAgent» del panel del diseñador.
+  5. Decí «pasalo al código»: CodeAgent muestra qué líneas cambia, pide permiso y reabre el programa ya cambiado.
+
+  Si entiende mal un pedido, anotá acá qué le pediste y qué hizo.
+
 ## Hecho
 
 - [x] **4.** Probar el botón «📊 Monitor GPU» de CodeAgent 1.0.0.23 desde la PC (el ícono de siempre, no el

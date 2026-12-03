@@ -10,10 +10,12 @@ Reglas de fondo:
   * Borrar se hace con delete_path, no con `del`/`rm`: pide permiso, no sigue enlaces y deja lo borrado en una copia que se restaura.
   * Toda salida que vuelve al modelo va truncada: un log gigante no puede reventar el contexto.
 """
+import base64
 import ctypes
 import difflib
 import filecmp
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -21,6 +23,8 @@ import shutil
 import subprocess
 import threading
 import time
+
+import diseno
 
 MAX_READ_BYTES = 1024 * 1024
 DEFAULT_READ_LINES = 400
@@ -634,6 +638,7 @@ class ToolBox:
         self._proc = None
         self.extra_path = []        # carpetas que se AGREGAN al final del PATH de los comandos (p. ej. el Python del pendrive)
         self.specs = SPECS
+        self.diseno = None          # diseno.Disenador: lo pone la ventana, que lo conserva al cambiar de sesión
 
     # ------------------------------------------------------------ caminos
 
@@ -664,10 +669,10 @@ class ToolBox:
         if not isinstance(args, dict):
             return "ERROR: arguments must be a JSON object"
         try:
-            if name == "run_command":
+            if name in ("run_command", "design_open", "design_apply"):
                 return fn(cancel=cancel, **args)
             return fn(**args)
-        except ToolError as e:
+        except (ToolError, diseno.DisenoError) as e:
             return f"ERROR: {e}"
         except TypeError as e:
             return f"ERROR: bad arguments for {name}: {e}"
@@ -1118,6 +1123,95 @@ class ToolBox:
             except Exception:
                 pass
 
+    # ------------------------------------------------------------ diseñador de ventanas (diseno.py)
+
+    def _designer(self, abierto=True):
+        d = self.diseno
+        if d is None:
+            raise ToolError("the window designer is not available here")
+        if abierto and not d.abierto:
+            raise ToolError("no app is open in the designer; open one with design_open")
+        if d.abierto and not _inside(os.path.realpath(d.ruta), self.root):
+            raise ToolError(f"the designer is open with an app from another folder ({d.ruta}); ask the user to close that window")
+        return d
+
+    def open_design(self, p, cancel=None):
+        """Abre la app en el diseñador (sin pedir permiso: lo pide quien llama) y devuelve cómo es su ventana."""
+        v = self.venv_dir()
+        self.diseno.abrir(p, python=os.path.join(v, "Scripts", "python.exe") if v else None, env=self._env(), cancel=cancel)
+        texto = truncate(self.diseno.pedir("mirar")["texto"])
+        sal = self.diseno.salida()
+        return texto + (f"\n[the app printed an error while opening]\n{sal[-1500:]}" if "Traceback" in sal else "")
+
+    def tool_design_open(self, path, cancel=None):
+        d = self._designer(abierto=False)
+        p = self.resolve(path)
+        if not p.lower().endswith((".py", ".pyw")):
+            raise ToolError("the designer opens Python programs (.py or .pyw) that use Tkinter")
+        if d.abierto:
+            n = d.pedir("mirar")["cambios"]
+            if n:
+                raise ToolError(f"{self.rel(d.ruta)} is open with {n} change(s) not yet in the code. Use design_apply first, "
+                                "or undo them if the user does not want them")
+        if not self._ask("command", "Abrir en el diseñador", f"Ejecuta {self.rel(p)} en modo diseño."):
+            return "DENIED: the user did not allow opening it. Do not retry it; ask the user what they want."
+        d.cerrar()
+        return f"OK: {self.rel(p)} is open in design mode\n" + self.open_design(p, cancel)
+
+    def tool_design_view(self, control=None):
+        return truncate(self._designer().pedir("mirar", control=control)["texto"])
+
+    def tool_design_edit(self, actions):
+        if isinstance(actions, str):            # algunos modelos mandan la lista como texto
+            try:
+                actions = json.loads(actions)
+            except ValueError as e:
+                raise ToolError(f"'actions' is not valid JSON: {e}") from None
+        if isinstance(actions, dict):
+            actions = [actions]
+        if not isinstance(actions, list) or not actions:
+            raise ToolError('\'actions\' must be a list of objects like {"do":"set",...}')
+        r = self._designer().pedir("hacer", acciones=actions)
+        return ("ERROR: " if r["fallo"] and not r["hechas"] else "PARTIAL:\n" if r["fallo"] else "OK:\n") + truncate(r["texto"])
+
+    def tool_design_apply(self, cancel=None):
+        d = self._designer()
+        plan = d.pedir("plan")
+        if not plan["archivos"] and not plan["pendientes"]:
+            if plan["cambios"]:                 # todo lo hecho volvió a como estaba en el código
+                d.pedir("pasado", archivos=[])
+            return "OK: there are no changes to write"
+        cambios, diff = [], []
+        for a in plan["archivos"]:
+            p = self.resolve(a["ruta"])
+            with open(p, "rb") as f:
+                viejo = f.read()
+            if hashlib.sha1(viejo).hexdigest() != a["antes"]:
+                raise ToolError(f"{self.rel(p)} changed while the designer was working; try again")
+            nuevo = base64.b64decode(a["nuevo"])
+            cambios.append((p, nuevo, a))
+            diff += difflib.unified_diff(*(b.decode("utf-8", "replace").replace("\r\n", "\n").splitlines(True) for b in (viejo, nuevo)),
+                                         fromfile=self.rel(p), tofile=self.rel(p), n=2)
+        if cambios and not self._ask("edit", "Pasar el diseño al código", "".join(diff)):
+            return "DENIED: the user did not allow this change. Do not retry the same change; ask the user what they want."
+        for p, nuevo, _ in cambios:
+            copia = self._backup(p)
+            with open(p, "wb") as f:
+                f.write(nuevo)
+            self.journal.append({"path": p, "backup": copia, "when": time.strftime("%Y-%m-%d %H:%M:%S")})
+        d.pedir("pasado", archivos=[a["ruta"] for _, _, a in cambios])
+        out = [f"OK: {len(a['cambios'])} change(s) written in {self.rel(p)}: " + "; ".join(a["cambios"]) for p, _, a in cambios]
+        if plan["pendientes"]:
+            return truncate("\n".join(
+                out + [f"PENDING: these {len(plan['pendientes'])} are NOT in the code. Write them now with edit_file (read the "
+                       "lines first), then call design_open again to check the window:"] + ["- " + t for t in plan["pendientes"]]))
+        ruta = d.ruta
+        d.cerrar()
+        try:
+            return "\n".join(out) + "\nThe app was reopened from its new code:\n" + self.open_design(ruta, cancel)
+        except diseno.DisenoError as e:
+            return "\n".join(out) + f"\nBut the app could not be reopened: {e}"
+
     # ------------------------------------------------------------ deshacer
 
     def undo_last(self):
@@ -1198,6 +1292,22 @@ SPECS = [
         "or a build. No interactive programs. Not for writing files: use write_file. Destructive commands are blocked "
         "(use delete_path to delete files).",
         {"command": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds, default 60, max 600"}}, ["command"]),
+    _fn("design_open", "Run a Tkinter program in the visual window designer, so you and the user can change its window live. "
+        "Returns the tree of controls.", {"path": {"type": "string", "description": "The .py/.pyw that opens the window"}}, ["path"]),
+    _fn("design_view", "The window open in the designer: controls (path, class, text, size+position, layout, source line), which "
+        "ones the user selected, and the changes not yet in the code.",
+        {"control": {"type": "string", "description": "Only this control, with all its properties"}}, []),
+    _fn("design_edit", "Change the open window, live. 'actions' run in order; a control is its path, its text, or \"selected\" "
+        "(what the user clicked); \".\" is the window. Each action is an object with 'do': "
+        "set{target,props} widget options; layout{target,props} pack/grid/place options; stretch{target,how:width|height|none}; "
+        "move{target,into|before|after}; add{kind,props,into|after,layout,name}, kind like Button or ttk.Button; "
+        "duplicate{target}; delete{target}; align{targets,how:left|right|top|bottom|center_x|center_y}; "
+        "same{targets,how:width|height|size}; weight{target,index,weight,row:bool} grid growth; select{target}; undo{times}; "
+        "redo; reapply; preview{on:bool}. In align/same the first target is the reference.",
+        {"actions": {"type": "array", "items": {"type": "object"},
+                     "description": 'e.g. [{"do":"set","target":".!button","props":{"text":"Save"}}]'}}, ["actions"]),
+    _fn("design_apply", "Write the changes made in the designer into the source code and reopen the app. What cannot be written "
+        "automatically is returned for you to write with edit_file.", {}, []),
 ]
 
 

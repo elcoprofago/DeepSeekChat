@@ -19,6 +19,28 @@ def miles(n):
     return f"{int(n):,}".replace(",", ".")
 
 
+ACCIONES = {"set": "cambiar", "layout": "ubicar", "stretch": "estirar", "move": "mover", "add": "agregar", "duplicate": "duplicar",
+            "delete": "borrar", "align": "alinear", "same": "igualar", "weight": "crecimiento", "select": "elegir",
+            "undo": "deshacer", "redo": "rehacer", "reapply": "reaplicar", "preview": "vista previa"}
+
+
+def design_actions(actions):
+    """Las acciones del diseñador en castellano: «cambiar .!button (text=Guardar); estirar …»."""
+    if not isinstance(actions, list):
+        return str(actions or "")
+    out = []
+    for a in actions:
+        if not isinstance(a, dict):
+            continue
+        que = a.get("target") or a.get("kind") or a.get("targets") or ""
+        que = ", ".join(map(str, que)) if isinstance(que, list) else que
+        props = a.get("props") if isinstance(a.get("props"), dict) else {}
+        det = ", ".join(f"{k}={v}" for k, v in props.items()) or a.get("how") or ""
+        do = str(a.get("do"))
+        out.append(f"{ACCIONES.get(do, do)} {que}".strip() + (f" ({det})" if det else ""))
+    return "; ".join(out)
+
+
 def summarize_call(name, args):
     """Una línea legible para la llamada de una herramienta. args puede ser un dict o el texto crudo (JSON roto)."""
     if not isinstance(args, dict):
@@ -40,6 +62,14 @@ def summarize_call(name, args):
         return f"edit_file  {args.get('path', '')}"
     if name == "write_file":
         return f"write_file  {args.get('path', '')}  ({len(str(args.get('content', '')))} caracteres)"
+    if name == "design_open":
+        return f"🎨 abrir en el diseñador  {args.get('path', '')}"
+    if name == "design_view":
+        return "🎨 mirar la ventana" + (f"  {cut(args['control'], 60)}" if args.get("control") else "")
+    if name == "design_edit":
+        return "🎨 diseñar  " + cut(design_actions(args.get("actions")), 160)
+    if name == "design_apply":
+        return "🎨 pasar el diseño al código"
     return f"{name}  {cut(json.dumps(args, ensure_ascii=False), 100)}"
 
 
