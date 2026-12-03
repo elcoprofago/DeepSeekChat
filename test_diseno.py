@@ -74,6 +74,8 @@ def confirmar(kind, titulo, detalle):
     return permitir[0]
 
 
+if len(sys.argv) > 1:          # python test_diseno.py RUTA_A_PYTHON: la app corre con otro Python (el mínimo es 3.10)
+    diseno.python_propio = lambda: sys.argv[1]
 d = diseno.Disenador(os.path.join(base, "cfg"), on_event=eventos.append, kill=at.ToolBox._kill)
 tb = at.ToolBox(ws, confirm=confirmar, backup_dir=os.path.join(base, "bk"))
 T = lambda n, **a: tb.execute(n, a)
@@ -91,11 +93,11 @@ try:
     d.abrir(os.path.join(ws, "muda.py"), espera=3)
     check("app sin ventana vence", False)
 except diseno.DisenoError as e:
-    check("app sin ventana vence y se cierra", "in time" in str(e) and hasta(lambda: d.proc.poll() is not None), e)
+    check("app sin ventana vence y se cierra", "a tiempo" in str(e) and hasta(lambda: d.proc.poll() is not None), e)
 ev = threading.Event()
 threading.Timer(1.0, ev.set).start()
 r = tb.execute("design_open", {"path": "muda.py"}, cancel=ev)
-check("se puede cancelar mientras abre", "cancelled" in r and hasta(lambda: d.proc.poll() is not None), r)
+check("se puede cancelar mientras abre", "cancelado" in r and hasta(lambda: d.proc.poll() is not None), r)
 
 r = T("design_open", path="app.py")
 print(r)

@@ -7,7 +7,7 @@
   responde a unos 10 tokens por segundo (más lento que Qwen, pero razona más directo). Si sale un error, sacale
   una captura.
 
-- [ ] **6.** Probar el diseñador de ventanas en CodeAgent 1.0.0.25 (cerrá y volvé a abrir CodeAgent; en el pendrive,
+- [ ] **6.** Probar el diseñador de ventanas en CodeAgent 1.0.0.26 (cerrá y volvé a abrir CodeAgent; en el pendrive,
   primero `Actualizar.bat`):
   1. «📁 Abrir carpeta…» y elegí la de un programa tuyo en Python con ventana (conviene empezar por uno chico).
   2. Botón «🎨 Diseñador» → elegí el `.py` que abre la ventana. También sirve pedirlo en el chat: «abrí la ventana

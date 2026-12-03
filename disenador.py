@@ -1619,8 +1619,8 @@ def enganchar(captura=None, espera=4.0, canal=None):
 
 
 def main(args):
-    if sys.version_info < (3, 11):      # sin co_positions no se puede saber qué llamada creó cada control
-        sys.exit('El diseñador necesita Python 3.11 o posterior.')
+    if sys.version_info < (3, 10):
+        sys.exit('El diseñador necesita Python 3.10 o posterior, y este programa usa Python %d.%d.' % sys.version_info[:2])
     captura, espera = None, 4.0
     canal = ordenes.desde_entorno(codigo, VERSION)
     while args and args[0].startswith('--'):

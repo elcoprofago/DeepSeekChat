@@ -7,6 +7,7 @@ se le cambia o agrega la opción. Lo que no se puede ubicar con certeza no se to
 (el modelo lo escribe a mano), con el motivo.
 """
 import ast
+import dis
 import difflib
 import hashlib
 import os
@@ -32,10 +33,63 @@ DOS = {'padx', 'pady'}
 
 
 # --- rastreo en tiempo de ejecución ---
+MARCA = 1_000_000
+_marcados = {}      # archivo -> ({(función, línea): [código]}, [posición de cada llamada])
+
+
+def _codigos(c):
+    yield c
+    for k in c.co_consts:
+        if hasattr(k, 'co_code'):
+            yield from _codigos(k)
+
+
+def _llamadas(c):
+    """(offset, línea) de cada instrucción de llamada, en orden."""
+    linea, out = None, []
+    for ins in dis.get_instructions(c):
+        linea = ins.starts_line or linea
+        if ins.opname.startswith('CALL_'):
+            out.append((ins.offset, linea))
+    return out
+
+
+def _posiciones_310(code):
+    """Lo que da co_positions(), que no existe en Python 3.10: se compila el mismo archivo con un número de línea propio
+    para cada llamada, y la llamada n-ésima de una función es la n-ésima de la otra."""
+    fn = code.co_filename
+    if fn not in _marcados:
+        funciones, lugares = {}, []
+        try:
+            with open(fn, 'rb') as f:
+                arbol = ast.parse(f.read())
+            for n in ast.walk(arbol):
+                if isinstance(n, ast.Call):
+                    lugares.append((n.lineno, n.end_lineno, n.col_offset, n.end_col_offset))
+                    for x in (n, n.func) if isinstance(n.func, ast.Attribute) else (n,):
+                        x.lineno = x.end_lineno = MARCA + len(lugares) - 1
+            for c in _codigos(compile(arbol, fn, 'exec', dont_inherit=True)):
+                funciones.setdefault((c.co_name, c.co_firstlineno), []).append(c)
+        except (OSError, SyntaxError, ValueError):
+            pass
+        _marcados[fn] = funciones, lugares
+    funciones, lugares = _marcados[fn]
+    iguales = funciones.get((code.co_name, code.co_firstlineno), [])
+    pos = [(None,) * 4] * (len(code.co_code) // 2)
+    if len(iguales) == 1:
+        mias, marcadas = _llamadas(code), _llamadas(iguales[0])
+        if len(mias) == len(marcadas):
+            for (off, _), (_, m) in zip(mias, marcadas):
+                if m is not None and m >= MARCA:
+                    pos[off // 2] = lugares[m - MARCA]
+    return pos
+
+
 def _posicion(f):
     pos = _posiciones.get(f.f_code)
     if pos is None:
-        pos = _posiciones[f.f_code] = list(f.f_code.co_positions())
+        pos = _posiciones[f.f_code] = (list(f.f_code.co_positions()) if hasattr(f.f_code, 'co_positions')
+                                          else _posiciones_310(f.f_code))
     i = f.f_lasti // 2
     return pos[i] if 0 <= i < len(pos) else (None,) * 4
 

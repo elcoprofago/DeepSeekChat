@@ -58,7 +58,7 @@ class Disenador:
 
     def abrir(self, ruta, python=None, env=None, cancel=None, espera=ESPERA_ABRIR):
         if self.abierto or not self._abriendo.acquire(blocking=False):      # el botón y el modelo pueden coincidir
-            raise DisenoError("the designer is already open or opening")
+            raise DisenoError("el diseñador ya está abierto o abriéndose")
         try:
             self._abrir(ruta, python, env, cancel, time.time() + espera)
         finally:
@@ -96,15 +96,15 @@ class Disenador:
         """Corta la espera si la app terminó, si se venció el plazo o si la persona detuvo al agente."""
         if self.proc.poll() is not None:
             self._soltar()
-            raise DisenoError("the app ended without showing a window (is it a Tkinter program with a visible main "
-                              f"window?). Its output:\n{self.salida() or '(nothing)'}")
+            raise DisenoError("el programa terminó sin mostrar una ventana de Tkinter. Lo que escribió:\n"
+                              + (self.salida() or "(nada)"))
         cancelado = cancel is not None and cancel.is_set()
         if cancelado or time.time() > fin:
             self._soltar()
             self.kill(self.proc)
-            raise DisenoError("cancelled by the user" if cancelado else
-                              "the app did not show a Tkinter window in time and was closed. Its output:\n"
-                              + (self.salida() or "(nothing)"))
+            raise DisenoError("cancelado por la persona" if cancelado else
+                              "el programa no mostró a tiempo una ventana de Tkinter y se cerró. Lo que escribió:\n"
+                              + (self.salida() or "(nada)"))
 
     def _saludo(self, s, clave):
         s.settimeout(5)
@@ -119,8 +119,8 @@ class Disenador:
         if d.get("version") != version.VERSION:     # se actualizó CodeAgent y sigue corriendo el anterior
             s.close()
             self.kill(self.proc)
-            raise DisenoError(f"the designer is version {d.get('version')} and CodeAgent is {version.VERSION}: the user has "
-                              "to restart CodeAgent")
+            raise DisenoError(f"el diseñador es la versión {d.get('version')} y CodeAgent la {version.VERSION}: hay que "
+                              "cerrar y volver a abrir CodeAgent")
         s.settimeout(None)
         return s, f
 
