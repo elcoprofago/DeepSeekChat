@@ -16,6 +16,7 @@ fuente de la app los cambios que puede ubicar con certeza; los demás los escrib
 También se puede importar: `import disenador; disenador.instalar(raiz)`.
 """
 import glob
+import gc
 import json
 import os
 import runpy
@@ -1618,6 +1619,17 @@ def enganchar(captura=None, espera=4.0, canal=None):
     tk.Tk.__init__ = init
 
 
+def cerrar_navegadores():
+    """Los navegadores ocultos que la app abrió con Selenium: sobreviven a la ventana, y al diseñar se la abre muchas veces."""
+    remoto = sys.modules.get('selenium.webdriver.remote.webdriver')
+    if remoto:
+        for d in [o for o in gc.get_objects() if isinstance(o, remoto.WebDriver)]:
+            try:
+                d.quit()
+            except Exception:       # ya estaba cerrado
+                pass
+
+
 def main(args):
     if sys.version_info < (3, 10):
         sys.exit('El diseñador necesita Python 3.10 o posterior, y este programa usa Python %d.%d.' % sys.version_info[:2])
@@ -1643,7 +1655,10 @@ def main(args):
     os.chdir(os.path.dirname(app))
     codigo.instalar_rastreo(os.path.dirname(app))
     enganchar(captura, espera, canal)
-    runpy.run_path(app, run_name='__main__')
+    try:
+        runpy.run_path(app, run_name='__main__')
+    finally:
+        cerrar_navegadores()
     return 0
 
 

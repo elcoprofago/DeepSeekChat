@@ -3,6 +3,7 @@
 La app corre en su propio proceso (disenador.py); acá se escucha en un puerto local y ella se conecta con una clave de un
 solo uso. Sin ventana propia: se prueba solo. Las herramientas design_* de agent_tools.py son las que lo usan.
 """
+import ast
 import json
 import os
 import secrets
@@ -28,6 +29,94 @@ def python_propio():
     """El python.exe de CodeAgent (él mismo corre con pythonw.exe, que no tiene salida de errores)."""
     exe = os.path.join(os.path.dirname(sys.executable), "python.exe")
     return exe if os.path.isfile(exe) else sys.executable
+
+
+class FaltanBibliotecas(DisenoError):
+    """Ningún Python de la PC tiene todo lo que el programa importa."""
+
+    def __init__(self, faltan, python, entorno):
+        self.faltan, self.python = faltan, python
+        super().__init__(f"al programa le faltan bibliotecas que no están instaladas: {', '.join(faltan)}. "
+                         + (f"Van en el entorno de su carpeta ({python})." if entorno else
+                            f'Hay que crear un entorno .venv en la raíz de la carpeta con "{python}" -m venv .venv e instalar '
+                            "ahí con pip todo lo que importa el programa."))
+
+
+def importados(ruta):
+    """Los módulos sin los que el programa no arranca: los import sueltos (no los de un try ni los de una función) del
+    archivo y de los que tenga al lado."""
+    carpeta, out, vistos, cola = os.path.dirname(ruta), set(), set(), [ruta]
+    while cola:
+        p = cola.pop()
+        if p in vistos:
+            continue
+        vistos.add(p)
+        try:
+            with open(p, "rb") as f:
+                cuerpo = ast.parse(f.read()).body
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for n in cuerpo:
+            nombres = ([a.name for a in n.names] if isinstance(n, ast.Import) else
+                       [n.module] if isinstance(n, ast.ImportFrom) and n.module and not n.level else [])
+            for nombre in nombres:
+                tope = nombre.split(".")[0]
+                local = os.path.join(carpeta, tope)
+                if os.path.isfile(local + ".py"):
+                    cola.append(local + ".py")
+                elif not os.path.isdir(local):
+                    out.add(tope)
+    return sorted(out)
+
+
+def pythons(env):
+    """Los Python de la PC en el orden del PATH, después los del lanzador py y al final el de CodeAgent."""
+    out = [os.path.join(d.strip('"'), "python.exe") for d in env.get("PATH", "").split(os.pathsep) if d]
+    try:
+        r = subprocess.run(["py", "-0p"], capture_output=True, text=True, errors="replace", timeout=10, env=env,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        out += [x[x.index(":\\") - 1:].strip() for x in r.stdout.splitlines() if ":\\" in x]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    unicos = {}
+    for p in out + [python_propio()]:
+        if os.path.isfile(p):
+            unicos.setdefault(os.path.normcase(os.path.realpath(p)), p)
+    return list(unicos.values())
+
+
+def faltantes(python, modulos, env):
+    """Los módulos que ese Python no tiene, o None si no sirve para diseñar (viejo, sin tkinter, o no corre)."""
+    code = ("import sys, importlib.util as u, tkinter\nif sys.version_info < (3, 10): sys.exit(3)\n"
+            "print('FALTAN', *[m for m in sys.argv[1:] if m not in sys.modules and not u.find_spec(m)])")
+    try:
+        r = subprocess.run([python, "-c", code, *modulos], capture_output=True, text=True, errors="replace", timeout=30, env=env,
+                           cwd=AQUI, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    ultima = (r.stdout.strip().splitlines() or [""])[-1].split()
+    return ultima[1:] if r.returncode == 0 and ultima[:1] == ["FALTAN"] else None
+
+
+def elegir_python(ruta, env, del_entorno=None):
+    """El Python con el que se abre el programa: el del entorno de su carpeta o, si no tiene, el primero de la PC con todas
+    sus bibliotecas. El de CodeAgent solo no alcanza: en la carpeta portable no trae ninguna."""
+    modulos = importados(ruta)
+    if del_entorno:
+        faltan = faltantes(del_entorno, modulos, env)
+        if faltan:
+            raise FaltanBibliotecas(faltan, del_entorno, True)
+        return del_entorno              # si no sirve (None), disenador.py dice por qué
+    mejor = None
+    for p in pythons(env):
+        faltan = faltantes(p, modulos, env)
+        if faltan == []:
+            return p
+        if faltan and (mejor is None or len(faltan) < len(mejor[0])):
+            mejor = faltan, p
+    if mejor is None:
+        return python_propio()
+    raise FaltanBibliotecas(*mejor, False)
 
 
 class Disenador:

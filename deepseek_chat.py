@@ -1415,6 +1415,9 @@ class App:
         def work():
             try:
                 tb.open_design(p)
+            except diseno.FaltanBibliotecas as e:
+                self.post(lambda e=e: self._design_missing(tb, p, e))
+                return
             except (diseno.DisenoError, OSError) as e:
                 self.post(lambda e=e: self.warn(f"No se pudo abrir {tb.rel(p)} en el diseñador.\n\n{e}"))
                 return
@@ -1423,6 +1426,19 @@ class App:
                 "el botón Guardar», «alineá estos», «agregá un campo para el teléfono». Para decir «este», hacele clic en la "
                 "ventana (Ctrl+clic suma otros). Cuando te guste, decime «pasalo al código»."))
         threading.Thread(target=work, daemon=True).start()
+
+    def _design_missing(self, tb, p, e):
+        """Al programa le faltan bibliotecas: si la persona quiere, se encarga el agente."""
+        nombre = tb.rel(p)
+        if not self.interactive or self.busy or tb is not self.toolbox:
+            self.warn(f"No se pudo abrir {nombre} en el diseñador.\n\n{e}")
+            return
+        if messagebox.askyesno(TITULO, f"{nombre} necesita bibliotecas que no están instaladas en esta PC:\n\n"
+                               f"{', '.join(e.faltan)}\n\n¿Querés que CodeAgent las instale y después abra el programa en el "
+                               "diseñador? Se bajan de internet y quedan dentro de la carpeta del programa.", parent=self.root):
+            self.send(f"Instalá lo que le falta a {nombre} y abrilo en el diseñador.\n\n[El diseñador informó: {e} "
+                      "El nombre del paquete de pip puede ser distinto del que se importa; si uno no se instala, probá una "
+                      "versión anterior que traiga wheel. No cambies el código del programa.]", keep_draft=True)
 
     def _design_order(self, orden, **datos):
         try:

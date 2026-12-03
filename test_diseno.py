@@ -75,7 +75,7 @@ def confirmar(kind, titulo, detalle):
 
 
 if len(sys.argv) > 1:          # python test_diseno.py RUTA_A_PYTHON: la app corre con otro Python (el mínimo es 3.10)
-    diseno.python_propio = lambda: sys.argv[1]
+    diseno.elegir_python = lambda ruta, env, v=None: sys.argv[1]
 d = diseno.Disenador(os.path.join(base, "cfg"), on_event=eventos.append, kill=at.ToolBox._kill)
 tb = at.ToolBox(ws, confirm=confirmar, backup_dir=os.path.join(base, "bk"))
 T = lambda n, **a: tb.execute(n, a)
@@ -98,6 +98,18 @@ ev = threading.Event()
 threading.Timer(1.0, ev.set).start()
 r = tb.execute("design_open", {"path": "muda.py"}, cancel=ev)
 check("se puede cancelar mientras abre", "cancelado" in r and hasta(lambda: d.proc.poll() is not None), r)
+
+# con qué Python se abre: el primero que tenga lo que el programa importa; si ninguno, se dice qué falta
+escribir(os.path.join(ws, "falta.py"), "import ayuda\nimport no_existe_a.b\ntry:\n    import no_existe_c\nexcept ImportError:\n    pass\n")
+escribir(os.path.join(ws, "ayuda.py"), "import tkinter, json\nfrom no_existe_d import x\n")
+r = T("design_open", path="falta.py")
+check("faltan bibliotecas: dice cuáles, sin las opcionales", "no_existe_a, no_existe_d." in r and ".venv" in r
+      and "no_existe_c" not in r and not d.abierto, r)
+_f, _p = diseno.faltantes, diseno.pythons
+diseno.pythons = lambda env: ["viejo", "pelado", "completo", "otro"]
+diseno.faltantes = lambda p, m, env: {"viejo": None, "pelado": ["PIL"]}.get(p, [])
+check("elige el primer Python completo", diseno.elegir_python(app, {}) == "completo")
+diseno.faltantes, diseno.pythons = _f, _p
 
 r = T("design_open", path="app.py")
 print(r)

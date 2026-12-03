@@ -1138,7 +1138,9 @@ class ToolBox:
     def open_design(self, p, cancel=None):
         """Abre la app en el diseñador (sin pedir permiso: lo pide quien llama) y devuelve cómo es su ventana."""
         v = self.venv_dir()
-        self.diseno.abrir(p, python=os.path.join(v, "Scripts", "python.exe") if v else None, env=self._env(), cancel=cancel)
+        env = self._env()
+        python = diseno.elegir_python(p, env, os.path.join(v, "Scripts", "python.exe") if v else None)
+        self.diseno.abrir(p, python=python, env=env, cancel=cancel)
         texto = truncate(self.diseno.pedir("mirar")["texto"])
         sal = self.diseno.salida()
         return texto + (f"\n[the app printed an error while opening]\n{sal[-1500:]}" if "Traceback" in sal else "")
