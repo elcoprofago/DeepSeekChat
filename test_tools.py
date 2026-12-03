@@ -539,6 +539,11 @@ check("control: sin .venv, Python es el del sistema", ws_v.lower() not in r0.low
 r = tb_v.execute("run_command", {"command": "python -m venv --without-pip .venv", "timeout": 120})
 check("(preparación) .venv creado", r.startswith("[exit code 0]") and tb_v.venv_dir(), r)
 r = tb_v.execute("run_command", {"command": 'python -c "import sys; print(sys.prefix)"'})
+cfg_v = os.path.join(ws_v, ".venv", "pyvenv.cfg")
+_cfg = open(cfg_v, encoding="utf-8").read()
+open(cfg_v, "w", encoding="utf-8").write("home = Z:\\no-existe\n")
+check("un .venv traído de otra PC (su Python no está) se ignora", tb_v.venv_dir() is None)
+open(cfg_v, "w", encoding="utf-8").write(_cfg)
 check("con .venv, cada comando usa su Python sin activarlo", os.path.join(ws_v, ".venv").lower() in r.lower(), r)
 
 # ---- protocolo

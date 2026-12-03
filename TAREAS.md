@@ -19,6 +19,15 @@
 
   Si entiende mal un pedido, anotá acá qué le pediste y qué hizo.
 
+- [ ] **7.** Probar el diseñador del pendrive (CodeAgent 1.0.0.28) en otra PC, con internet y sin Python instalado:
+  1. Abrí CodeAgent desde el pendrive, «📁 Abrir carpeta…» y elegí la de un programa que use bibliotecas (por ejemplo
+     una copia de Micedear llevada a esa PC).
+  2. Botón «🎨 Diseñador» → elegí el `.py`. Tiene que avisar qué bibliotecas faltan y ofrecer instalarlas: decí que sí y
+     aprobá el comando. En el pendrive puede tardar varios minutos.
+  3. Al terminar tiene que abrirse la ventana del programa. La próxima vez, en cualquier PC, abre directo.
+
+  Si algo falla, sacale una captura.
+
 ## Hecho
 
 - [x] **4.** Probar el botón «📊 Monitor GPU» de CodeAgent 1.0.0.23 desde la PC (el ícono de siempre, no el

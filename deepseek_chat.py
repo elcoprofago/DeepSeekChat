@@ -1435,7 +1435,8 @@ class App:
             return
         if messagebox.askyesno(TITULO, f"{nombre} necesita bibliotecas que no están instaladas en esta PC:\n\n"
                                f"{', '.join(e.faltan)}\n\n¿Querés que CodeAgent las instale y después abra el programa en el "
-                               "diseñador? Se bajan de internet y quedan dentro de la carpeta del programa.", parent=self.root):
+                               "diseñador? Se bajan de internet y quedan dentro de la carpeta "
+                               + ("de CodeAgent, para todos los programas." if e.portable else "del programa."), parent=self.root):
             self.send(f"Instalá lo que le falta a {nombre} y abrilo en el diseñador.\n\n[El diseñador informó: {e} "
                       "El nombre del paquete de pip puede ser distinto del que se importa; si uno no se instala, probá una "
                       "versión anterior que traiga wheel. No cambies el código del programa.]", keep_draft=True)
@@ -1954,7 +1955,7 @@ class App:
             notas = notas[:900] + "…"
         if self.interactive and not messagebox.askyesno(
                 TITULO, f"Hay una versión nueva: {nueva} (tenés {actual}).\n\n{notas}\n\n¿Actualizar ahora?\n\n"
-                "Se descarga, la ventana se cierra, se reemplaza app\\ (la versión actual queda de respaldo al lado) "
+                "Se descarga, la ventana se cierra, se reemplaza app\\ "
                 "y se vuelve a abrir sola.", parent=self.root):
             self.btn_update.state(["!disabled"])
             self.log(f"Actualizar: {nueva} disponible; no se instaló (cancelado).")

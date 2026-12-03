@@ -15,6 +15,7 @@ import ctypes
 import difflib
 import filecmp
 import fnmatch
+import glob
 import hashlib
 import json
 import os
@@ -131,6 +132,28 @@ def cmd_path(path):
     if any(os.path.isfile(os.path.join(p, exe)) for p in parts[:i] for exe in ("find.exe", "sort.exe")):
         return os.pathsep.join([sys32] + parts[:i] + parts[i + 1:])
     return path
+
+
+def venv_usable(d):
+    """Un entorno no es independiente: usa el Python con el que se creó (home). Si la carpeta vino de otra PC y acá ese
+    Python no está, no arranca nada."""
+    try:
+        with open(os.path.join(d, "pyvenv.cfg"), encoding="utf-8", errors="replace") as f:
+            home = next((x.split("=", 1)[1].strip() for x in f if x.split("=")[0].strip().lower() == "home"), "")
+    except OSError:
+        return False
+    return os.path.lexists(os.path.join(home, "python.exe"))
+
+
+def sin_python_falso(path):
+    """Windows trae en WindowsApps un python.exe que solo abre la tienda. Si no hay un Python de la tienda instalado, esa
+    carpeta va al final, para que no tape al de la carpeta portable."""
+    local = os.environ.get("LOCALAPPDATA", "")
+    if not local or glob.glob(os.path.join(local, "Packages", "PythonSoftwareFoundation.Python.*")):
+        return path
+    falso = os.path.normcase(os.path.join(local, "Microsoft", "WindowsApps"))
+    parts = [p for p in path.split(os.pathsep) if p]
+    return os.pathsep.join(sorted(parts, key=lambda p: os.path.normcase(os.path.normpath(p)) == falso))
 
 
 def exit_code_text(code):
@@ -1054,7 +1077,7 @@ class ToolBox:
         """El entorno virtual de Python de la carpeta de trabajo (.venv o venv en la raíz), o None."""
         for name in (".venv", "venv"):
             d = os.path.join(self.root, name)
-            if os.path.isfile(os.path.join(d, "Scripts", "python.exe")) and os.path.isfile(os.path.join(d, "pyvenv.cfg")):
+            if os.path.isfile(os.path.join(d, "Scripts", "python.exe")) and venv_usable(d):
                 return d
         return None
 
@@ -1067,6 +1090,8 @@ class ToolBox:
         tail = [p for p in self.extra_path if os.path.isdir(p)] + [d for d in [msvc_bin_dir()] if d]
         if tail:
             env["PATH"] = os.pathsep.join([env["PATH"]] + tail)
+        if self.extra_path:
+            env["PATH"] = sin_python_falso(env["PATH"])
         # Cada comando es un cmd nuevo: un `activate` no dura al siguiente. Si la carpeta tiene su entorno, va siempre.
         v = self.venv_dir()
         if v:

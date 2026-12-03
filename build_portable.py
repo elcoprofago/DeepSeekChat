@@ -134,7 +134,7 @@ def fill_app(dst):
     say(f"  app: {n} archivos")
 
 
-def make_runtime_filler(py, ucrt):
+def make_runtime_filler(py, ucrt, previo):
     def fill(dst):
         for name in ("python.exe", "pythonw.exe", "python314.dll", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
             src = os.path.join(py, name)
@@ -144,6 +144,9 @@ def make_runtime_filler(py, ucrt):
         n = copy_matching(os.path.join(py, "DLLs"), os.path.join(dst, "DLLs"), exclude=DLL_EXCLUDE)
         lib_src, lib_dst = os.path.join(py, "Lib"), os.path.join(dst, "Lib")
         shutil.copytree(lib_src, lib_dst, ignore=lambda d, names: [x for x in names if x in LIB_EXCLUDE_DIRS and os.path.normcase(d) == os.path.normcase(lib_src)])
+        sitio = os.path.join(previo, "Lib", "site-packages")        # lo que instaló instalar_bibliotecas.py
+        if os.path.isdir(sitio):
+            shutil.copytree(sitio, os.path.join(lib_dst, "site-packages"))
         for sub in ("tcl8.6", "tk8.6", "tcl8", "dde1.4", "reg1.3"):
             s = os.path.join(py, "tcl", sub)
             if os.path.isdir(s):
@@ -296,10 +299,10 @@ La version esta en VERSION.txt y en el titulo de la ventana.
   Si la ventana no llega a abrirse, los errores quedan en data\\error.log. CodeAgent-consola.bat muestra los errores
   en pantalla.
 - El boton "Actualizar" de la ventana baja la ultima version publicada en GitHub, cierra la aplicacion, reemplaza
-  app\\ (la anterior queda al lado como app.respaldo-...) y la vuelve a abrir; el resultado queda en el log. No toca
+  app\\ y la vuelve a abrir; el resultado queda en el log. No toca
   data\\, Models\\, runtime\\ ni bin\\. Actualizar.bat hace lo mismo con la aplicacion cerrada (y es la unica via en
   versiones anteriores a 1.0.0.11, que no tienen el boton).
-- runtime\\ es un Python propio recortado (sin pip). bin\\ y runtime\\ se pueden regenerar con build_portable.py;
+- runtime\\ es un Python propio recortado. Las bibliotecas que instala CodeAgent quedan ahi. bin\\ y runtime\\ se pueden regenerar con build_portable.py;
   data\\ y Models\\ son tuyos y el script nunca los toca.
 
 Limites conocidos
@@ -348,7 +351,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
     replace_managed(os.path.join(out, "app"), fill_app)
-    replace_managed(os.path.join(out, "runtime"), make_runtime_filler(py, ucrt))
+    replace_managed(os.path.join(out, "runtime"), make_runtime_filler(py, ucrt, os.path.join(out, "runtime")))
     tess = find_tesseract_dir(a.tesseract)
     if not tess:
         say("  AVISO: no se encontró Tesseract; el portable queda sin OCR de imágenes. Usá --tesseract.")

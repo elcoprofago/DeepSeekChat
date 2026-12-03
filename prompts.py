@@ -1,5 +1,6 @@
 """Instrucciones de sistema del agente. En inglés porque los modelos siguen mejor las instrucciones así; la última
 línea les pide contestar en el idioma del usuario."""
+import diseno
 
 AGENT_PROMPT = """You are a coding agent working inside the user's project folder: {root}
 You can read, search, edit and run things there with the tools you were given. Use them instead of guessing: look at the
@@ -52,8 +53,18 @@ and choose the project folder. Do not ask them to type the path: the button open
 Answer in the user's language."""
 
 
+PORTABLE = """
+
+CodeAgent runs from a portable folder with its own Python, which is the one `python` runs when this PC has none. It has no
+pip and no venv: install libraries in it with `{cmd} PACKAGE PACKAGE...` and timeout 600
+(they stay in the portable folder)."""
+
+
 def system_prompt(workspace, extra=""):
     """El mensaje de sistema completo: el del agente (o el de sin carpeta) más lo que el usuario haya escrito."""
     base = AGENT_PROMPT.replace("{root}", workspace) if workspace else NO_FOLDER_PROMPT
+    cmd = diseno.instalador_portable()
+    if workspace and cmd:
+        base += PORTABLE.replace("{cmd}", cmd)
     extra = (extra or "").strip()
     return base + ("\n\n" + extra if extra else "")

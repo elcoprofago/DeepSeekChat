@@ -109,6 +109,17 @@ _f, _p = diseno.faltantes, diseno.pythons
 diseno.pythons = lambda env: ["viejo", "pelado", "completo", "otro"]
 diseno.faltantes = lambda p, m, env: {"viejo": None, "pelado": ["PIL"]}.get(p, [])
 check("elige el primer Python completo", diseno.elegir_python(app, {}) == "completo")
+diseno.pythons = lambda env: ["pelado"]
+_i, diseno.instalador_portable = diseno.instalador_portable, lambda: "INSTALADOR"
+diseno.faltantes = lambda p, m, env: ["PIL"]
+try:
+    diseno.elegir_python(app, {})
+    e = None
+except diseno.FaltanBibliotecas as x:
+    e = x
+check("portable: se instala en el Python propio, sin .venv", e and e.python == diseno.python_propio() and "INSTALADOR" in str(e)
+      and ".venv" not in str(e), e)
+diseno.instalador_portable = _i
 diseno.faltantes, diseno.pythons = _f, _p
 
 r = T("design_open", path="app.py")

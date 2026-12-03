@@ -3,7 +3,7 @@
 - preparar() descarga a app.new\\ sin tocar app\\ (la app está abierta).
 - El reemplazo aparte espera a que se cierre la app: con un proceso de verdad corriendo desde runtime\\ de la carpeta
   falsa, no reemplaza hasta que ese proceso termina; si no termina a tiempo, no cambia nada y lo deja escrito.
-- data\\ y Models\\ sobreviven (control); la app anterior queda de respaldo; VERSION.txt dice la nueva.
+- data\\ y Models\\ sobreviven (control); la app anterior se borra al quedar instalada la nueva; VERSION.txt dice la nueva.
 - El reemplazo corre de verdad como proceso aparte (lanzar_reemplazo), no solo como función.
 - En la ventana: el botón consulta, descarga, lanza el reemplazo y se cierra; con la última versión no hace nada;
   fuera de una carpeta portable o con el agente trabajando se niega; al abrir muestra el resultado del reemplazo.
@@ -82,6 +82,7 @@ def portable(nombre):
 raiz = portable("p1")
 nueva, rel = actualizar.ultima()
 check("ultima(): versión sin la v del tag", nueva == NUEVA, nueva)
+os.makedirs(os.path.join(raiz, "app.respaldo-ajeno"))          # control: solo se borra la que se acaba de reemplazar
 n = actualizar.preparar(rel, nueva)
 check("preparar: app.new con la versión nueva", n > 0 and f'"{NUEVA}"' in leer(os.path.join(raiz, "app.new", "version.py")))
 check("preparar: app\\ no se toca con la app abierta", os.path.isfile(os.path.join(raiz, "app", "SOLO_EN_LA_VIEJA.txt"))
@@ -99,9 +100,8 @@ res = actualizar.leer_resultado(os.path.join(raiz, "data"))
 check("app cerrada: reemplaza y lo dice", res.startswith("OK ") and NUEVA in res, res)
 check("app\\ es la nueva", f'"{NUEVA}"' in leer(os.path.join(raiz, "app", "version.py"))
       and os.path.isfile(os.path.join(raiz, "app", "CodeAgent.pyw")))
-resp = glob.glob(os.path.join(raiz, f"app.respaldo-*-antes-{V_VIEJA}"))
-check("la anterior quedó de respaldo, entera", len(resp) == 1 and os.path.isfile(os.path.join(resp[0], "SOLO_EN_LA_VIEJA.txt")),
-      resp)
+check("no queda ninguna copia de la anterior", sorted(x for x in os.listdir(raiz) if x.startswith("app")) == ["app", "app.respaldo-ajeno"],
+      os.listdir(raiz))
 check("control: data\\ sobrevive", leer(os.path.join(raiz, "data", "config.json")) == '{"control": 1}')
 check("control: Models\\ sobrevive", leer(os.path.join(raiz, "Models", "modelo.gguf")) == "control")
 check("VERSION.txt dice la nueva", leer(os.path.join(raiz, "VERSION.txt")).startswith(f"CodeAgent {NUEVA}"))
@@ -114,6 +114,22 @@ except RuntimeError as e:
     msg = str(e)
 check("sin descarga verificada no instala nada", "app.new" in msg and os.path.isfile(os.path.join(raiz, "app", "CodeAgent.pyw")),
       msg)
+
+raiz = portable("p1b")                                         # falla a mitad: vuelve la anterior
+actualizar.preparar(rel, nueva)
+_v = actualizar.escribir_version_txt
+
+
+def _falla(*a):
+    raise OSError("disco lleno")
+
+
+actualizar.escribir_version_txt = _falla
+actualizar.despues_de_cerrar(V_VIEJA, NUEVA, espera=1, abrir=False)
+actualizar.escribir_version_txt = _v
+res = actualizar.leer_resultado(os.path.join(raiz, "data"))
+check("si falla a mitad vuelve la anterior, entera", "disco lleno" in res
+      and os.path.isfile(os.path.join(raiz, "app", "SOLO_EN_LA_VIEJA.txt")), res)
 
 raiz = portable("p2")
 try:

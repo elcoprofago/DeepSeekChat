@@ -7,7 +7,8 @@ Uso:   el botón «Actualizar» de la ventana, o Actualizar.bat (en la raíz de 
        resultado queda en data\\actualizacion.txt, que la app muestra en el log al abrir.
 
 Solo toca app\\ y VERSION.txt. data\\ (configuración, sesiones, key), Models\\, runtime\\ y bin\\ no se tocan. La app\\
-anterior queda al lado como app.respaldo-<fecha>-antes-<versión>, y si algo falla a mitad de camino se vuelve a ella.
+anterior queda al lado (app.anterior-<fecha>) solo mientras se instala: si algo falla se vuelve a ella, y si la nueva queda
+bien se borra. Para volver a una versión anterior se la baja de las releases de GitHub.
 
 build_portable.py usa es_archivo_de_app() y version_txt() de acá: qué entra en app\\ se decide en un solo lugar.
 """
@@ -183,23 +184,25 @@ def preparar(rel, nueva):
 
 
 def instalar(actual, nueva):
-    """app.new\\ pasa a ser app\\; la anterior queda como app.respaldo-…. Si falla a mitad, se vuelve a la anterior.
-    Devuelve el nombre del respaldo. La app tiene que estar cerrada."""
+    """app.new\\ pasa a ser app\\; si falla a mitad, se vuelve a la anterior; si sale bien, la anterior se
+    borra. Devuelve "" o un aviso si no se pudo borrar. La app tiene que estar cerrada."""
     nueva_app = os.path.join(RAIZ, "app.new")
     if not os.path.isfile(os.path.join(nueva_app, MARKER)):
         raise RuntimeError("no hay una versión descargada y verificada en app.new")
-    respaldo = os.path.join(RAIZ, f"app.respaldo-{time.strftime('%Y%m%d-%H%M%S')}-antes-{actual}")
-    os.rename(APP, respaldo)            # si esto falla (algo tiene abierto app\), no se cambió nada
+    anterior = os.path.join(RAIZ, f"app.anterior-{time.strftime('%Y%m%d-%H%M%S')}")
+    os.rename(APP, anterior)            # si esto falla (algo tiene abierto app\), no se cambió nada
     try:
         os.rename(nueva_app, APP)
         escribir_version_txt(RAIZ, nueva)
     except OSError:
         if os.path.exists(APP):
             shutil.rmtree(APP)
-        os.rename(respaldo, APP)
+        os.rename(anterior, APP)
         raise
     crear_lanzadores(RAIZ)
-    return os.path.basename(respaldo)
+    shutil.rmtree(anterior, ignore_errors=True)
+    return (f" No se pudo borrar del todo la versión anterior ({os.path.basename(anterior)}): ya no hace falta."
+            if os.path.exists(anterior) else "")
 
 
 def lanzar_reemplazo(actual, nueva):
@@ -254,9 +257,8 @@ def despues_de_cerrar(actual, nueva, espera=ESPERA_CIERRE, abrir=True):
                            f"Sigue la versión {actual}, sin cambios.")
     else:
         try:
-            respaldo = instalar(actual, nueva)
-            escribir_resultado(f"OK Actualizado {actual} -> {nueva}. La versión anterior quedó en {respaldo} "
-                               "(se puede borrar cuando confirmes que anda).")
+            aviso = instalar(actual, nueva)
+            escribir_resultado(f"OK Actualizado {actual} -> {nueva}.{aviso}")
         except Exception as e:      # noqa: BLE001 — toda falla se informa; instalar() ya volvió a la anterior
             escribir_resultado(f"FALLÓ la actualización a {nueva}: {e}. Sigue la versión {actual}, sin cambios.")
     exe = os.path.join(RAIZ, "runtime", "pythonw.exe")
@@ -297,12 +299,11 @@ def main():
     try:
         print("Descargando...")
         n = preparar(rel, nueva)
-        respaldo = instalar(actual, nueva)
+        aviso = instalar(actual, nueva)
     except Exception as e:
         print(f"\nFALLÓ la actualización: {e}\nLa versión {actual} sigue instalada, sin cambios.")
         return 1
-    print(f"\nListo: {actual} -> {nueva} ({n} archivos).")
-    print(f"La versión anterior quedó en {respaldo} (se puede borrar cuando confirmes que anda).")
+    print(f"\nListo: {actual} -> {nueva} ({n} archivos).{aviso}")
     return 0
 
 

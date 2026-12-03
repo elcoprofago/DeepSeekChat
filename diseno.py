@@ -31,13 +31,26 @@ def python_propio():
     return exe if os.path.isfile(exe) else sys.executable
 
 
+def instalador_portable():
+    """El comando que instala bibliotecas en el Python de la carpeta portable, o None si CodeAgent no corre desde una."""
+    raiz = os.path.dirname(AQUI)
+    py = os.path.join(raiz, "runtime", "python.exe")
+    if not (os.path.isfile(os.path.join(raiz, "portable.flag")) and os.path.isfile(py)):
+        return None
+    return f'"{py}" "{os.path.join(AQUI, "instalar_bibliotecas.py")}"'
+
+
 class FaltanBibliotecas(DisenoError):
     """Ningún Python de la PC tiene todo lo que el programa importa."""
 
     def __init__(self, faltan, python, entorno):
         self.faltan, self.python = faltan, python
+        self.portable = None if entorno else instalador_portable()
         super().__init__(f"al programa le faltan bibliotecas que no están instaladas: {', '.join(faltan)}. "
                          + (f"Van en el entorno de su carpeta ({python})." if entorno else
+                            f"Se instalan todas juntas, sin crear un entorno, con: {self.portable} PAQUETE PAQUETE... (con timeout 600: en un "
+                            "pendrive tarda)."
+                            if self.portable else
                             f'Hay que crear un entorno .venv en la raíz de la carpeta con "{python}" -m venv .venv e instalar '
                             "ahí con pip todo lo que importa el programa."))
 
@@ -116,6 +129,8 @@ def elegir_python(ruta, env, del_entorno=None):
             mejor = faltan, p
     if mejor is None:
         return python_propio()
+    if instalador_portable():           # se instalan en el de la carpeta portable: cuenta lo que le falta a ese
+        mejor = faltantes(python_propio(), modulos, env) or mejor[0], python_propio()
     raise FaltanBibliotecas(*mejor, False)
 
 
